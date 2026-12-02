@@ -10,6 +10,14 @@
   function appWindow() { return frame.contentWindow; }
   function appDocument() { return frame.contentDocument; }
   function assert(condition, message) { if (!condition) throw new Error(message); }
+  async function waitFor(check, message, timeout = 1500) {
+    const started = Date.now();
+    while (Date.now() - started < timeout) {
+      if (check()) return;
+      await pause(20);
+    }
+    assert(false, message);
+  }
   function click(selector) {
     const element = appDocument().querySelector(selector);
     assert(element, `Missing app control: ${selector}`);
@@ -113,6 +121,8 @@
 
     await run('localStorage save and load restore workspace edits and SVG label', async () => {
       await freshApp();
+      const storageKey = 'sysmesh.workspace.v1';
+      appWindow().localStorage.removeItem(storageKey);
       node('gateway');
 
       let name = appDocument().querySelector('[aria-label="Node name"]');
@@ -120,23 +130,31 @@
       name.value = 'Saved Gateway';
       name.dispatchEvent(new (appWindow().Event)('input', { bubbles: true }));
       name.dispatchEvent(new (appWindow().Event)('change', { bubbles: true }));
-      await pause(0);
-      assert(appDocument().querySelector('[data-node-id="gateway"] .node-label')?.textContent === 'Saved Gateway', 'Name edit should update the SVG label before save');
+      await waitFor(
+        () => appDocument().querySelector('[data-node-id="gateway"] .node-label')?.textContent === 'Saved Gateway',
+        'Name edit should update the SVG label before save'
+      );
       click('#save-local');
 
-      // Editing dispatches change, which re-renders the inspector. Re-query the
-      // fresh field instead of continuing to mutate the detached old input.
+      const saved = JSON.parse(appWindow().localStorage.getItem(storageKey) || 'null');
+      assert(saved?.nodes?.find(item => item.id === 'gateway')?.name === 'Saved Gateway', 'Save should serialize the current edited name');
+
+      // A change event re-renders the inspector, so always edit the fresh input.
       name = appDocument().querySelector('[aria-label="Node name"]');
       assert(name, 'Inspector name field should remain available after save');
       name.value = 'Temporary';
       name.dispatchEvent(new (appWindow().Event)('input', { bubbles: true }));
       name.dispatchEvent(new (appWindow().Event)('change', { bubbles: true }));
-      await pause(0);
-      assert(appDocument().querySelector('[data-node-id="gateway"] .node-label')?.textContent === 'Temporary', 'Second edit should update the SVG label');
+      await waitFor(
+        () => appDocument().querySelector('[data-node-id="gateway"] .node-label')?.textContent === 'Temporary',
+        'Second edit should update the SVG label'
+      );
 
       click('#load-local');
-      await pause(0);
-      assert(appDocument().querySelector('[data-node-id="gateway"] .node-label')?.textContent === 'Saved Gateway', 'Load should restore the saved SVG node label');
+      await waitFor(
+        () => appDocument().querySelector('[data-node-id="gateway"] .node-label')?.textContent === 'Saved Gateway',
+        'Load should restore the saved SVG node label'
+      );
       node('gateway');
       assert(appDocument().querySelector('[aria-label="Node name"]')?.value === 'Saved Gateway', 'Inspector should show the restored name when the node is selected');
     });
