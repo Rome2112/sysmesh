@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="SysMesh interactive system topology and cascade failure simulator">
+  <title>SysMesh</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">SYSTEM DIAGNOSTICS</p>
+        <h1>SysMesh</h1>
+      </div>
+      <div class="toolbar" aria-label="Topology controls">
+        <button id="add-node" class="button primary" type="button">Add node</button>
+        <button id="add-link" class="button" type="button">Add link</button>
+        <button id="simulate" class="button danger" type="button">Fail selected</button>
+        <button id="reset" class="button" type="button">Reset</button>
+      </div>
+    </header>
+
+    <section class="workspace">
+      <div class="canvas-panel">
+        <div id="mode-banner" class="mode-banner" aria-live="polite"></div>
+        <svg id="topology" role="img" aria-label="Interactive system dependency topology"></svg>
+      </div>
+
+      <aside class="inspector">
+        <p class="eyebrow">INSPECTOR</p>
+        <h2 id="selected-name">No node selected</h2>
+        <dl>
+          <dt>Status</dt>
+          <dd id="selected-status">—</dd>
+          <dt>Connections</dt>
+          <dd id="selected-links">—</dd>
+        </dl>
+        <button id="delete-selected" class="button" type="button" disabled>Delete selected</button>
+      </aside>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
