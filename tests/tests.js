@@ -111,16 +111,34 @@
       assert(appDocument().getElementById('status-message').textContent.includes('Unsupported workspace version'), 'Version error should be reported');
     });
 
-    await run('localStorage save and load restore workspace edits', async () => {
+    await run('localStorage save and load restore workspace edits and SVG label', async () => {
       await freshApp();
       node('gateway');
-      const name = appDocument().querySelector('[aria-label="Node name"]');
+
+      let name = appDocument().querySelector('[aria-label="Node name"]');
       assert(name, 'Node inspector name field should exist');
-      name.value = 'Saved Gateway'; name.dispatchEvent(new (appWindow().Event)('change', { bubbles: true }));
+      name.value = 'Saved Gateway';
+      name.dispatchEvent(new (appWindow().Event)('input', { bubbles: true }));
+      name.dispatchEvent(new (appWindow().Event)('change', { bubbles: true }));
+      await pause(0);
+      assert(appDocument().querySelector('[data-node-id="gateway"] .node-label')?.textContent === 'Saved Gateway', 'Name edit should update the SVG label before save');
       click('#save-local');
-      name.value = 'Temporary'; name.dispatchEvent(new (appWindow().Event)('change', { bubbles: true }));
+
+      // Editing dispatches change, which re-renders the inspector. Re-query the
+      // fresh field instead of continuing to mutate the detached old input.
+      name = appDocument().querySelector('[aria-label="Node name"]');
+      assert(name, 'Inspector name field should remain available after save');
+      name.value = 'Temporary';
+      name.dispatchEvent(new (appWindow().Event)('input', { bubbles: true }));
+      name.dispatchEvent(new (appWindow().Event)('change', { bubbles: true }));
+      await pause(0);
+      assert(appDocument().querySelector('[data-node-id="gateway"] .node-label')?.textContent === 'Temporary', 'Second edit should update the SVG label');
+
       click('#load-local');
-      assert(appDocument().querySelector('[aria-label="Node name"]')?.value === 'Saved Gateway', 'Load should restore saved node name');
+      await pause(0);
+      assert(appDocument().querySelector('[data-node-id="gateway"] .node-label')?.textContent === 'Saved Gateway', 'Load should restore the saved SVG node label');
+      node('gateway');
+      assert(appDocument().querySelector('[aria-label="Node name"]')?.value === 'Saved Gateway', 'Inspector should show the restored name when the node is selected');
     });
 
     summary.textContent = `${passed}/${total} tests passed${passed === total ? ' — all clear.' : ' — review failures above.'}`;
