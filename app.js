@@ -1,291 +1,355 @@
-const svg = document.getElementById('topology');
-const addNodeButton = document.getElementById('add-node');
-const addLinkButton = document.getElementById('add-link');
-const simulateButton = document.getElementById('simulate');
-const resetButton = document.getElementById('reset');
-const deleteButton = document.getElementById('delete-selected');
-const modeBanner = document.getElementById('mode-banner');
+(() => {
+  'use strict';
 
-const selectedName = document.getElementById('selected-name');
-const selectedStatus = document.getElementById('selected-status');
-const selectedLinks = document.getElementById('selected-links');
-
-const NS = 'http://www.w3.org/2000/svg';
-let selectedId = null;
-let linkSourceId = null;
-let linkMode = false;
-let drag = null;
-
-const initialNodes = [
-  { id: 'gateway', name: 'API Gateway', x: 390, y: 90, status: 'healthy' },
-  { id: 'auth', name: 'Auth Service', x: 180, y: 250, status: 'healthy' },
-  { id: 'database', name: 'Primary Database', x: 390, y: 250, status: 'healthy' },
-  { id: 'queue', name: 'Message Queue', x: 600, y: 250, status: 'healthy' },
-  { id: 'worker', name: 'Background Worker', x: 600, y: 420, status: 'healthy' }
-];
-
-const initialLinks = [
-  { id: 'gateway-auth', source: 'gateway', target: 'auth' },
-  { id: 'gateway-db', source: 'gateway', target: 'database' },
-  { id: 'gateway-queue', source: 'gateway', target: 'queue' },
-  { id: 'queue-worker', source: 'queue', target: 'worker' }
-];
-
-let nodes = [];
-let links = [];
-
-function createSvgElement(name, attributes = {}) {
-  const element = document.createElementNS(NS, name);
-  for (const [key, value] of Object.entries(attributes)) {
-    element.setAttribute(key, value);
-  }
-  return element;
-}
-
-function cloneInitialState() {
-  nodes = initialNodes.map(node => ({ ...node }));
-  links = initialLinks.map(link => ({ ...link }));
-  selectedId = null;
-  linkSourceId = null;
-  setLinkMode(false);
-}
-
-function pointFromEvent(event) {
-  const rect = svg.getBoundingRect();
-  return {
-    x: event.clientX - rect.left,
-    y: event.clientY - rect.top
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const VIEWBOX = { width: 1000, height: 650 };
+  const NODE_SIZE = { width: 170, height: 92 };
+  const elements = {
+    svg: document.getElementById('topology'),
+    linkButton: document.getElementById('add-link'),
+    failButton: document.getElementById('fail-selected'),
+    deleteButton: document.getElementById('delete-selected'),
+    resetButton: document.getElementById('reset'),
+    message: document.getElementById('status-message'),
+    name: document.getElementById('selected-name'),
+    status: document.getElementById('selected-status'),
+    links: document.getElementById('selected-links')
   };
-}
 
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#039;');
-}
+  const defaultNodes = [
+    { id: 'gateway', name: 'API Gateway', x: 500, y: 105, status: 'healthy' },
+    { id: 'auth', name: 'Auth Service', x: 205, y: 300, status: 'healthy' },
+    { id: 'database', name: 'Primary Database', x: 500, y: 300, status: 'healthy' },
+    { id: 'queue', name: 'Message Queue', x: 795, y: 300, status: 'healthy' },
+    { id: 'worker', name: 'Background Worker', x: 795, y: 535, status: 'healthy' }
+  ];
+  const defaultLinks = [
+    { id: 'gateway-auth', source: 'gateway', target: 'auth' },
+    { id: 'gateway-database', source: 'gateway', target: 'database' },
+    { id: 'gateway-queue', source: 'gateway', target: 'queue' },
+    { id: 'queue-worker', source: 'queue', target: 'worker' }
+  ];
 
-function render() {
-  svg.replaceChildren();
+  const state = {
+    nodes: [],
+    links: [],
+    selectedId: null,
+    linkMode: false,
+    linkSourceId: null,
+    drag: null,
+    suppressClick: false,
+    nextNodeNumber: 1
+  };
 
-  const linkLayer = createSvgElement('g', { 'aria-label': 'Connections' });
-  for (const link of links) {
-    const source = nodes.find(node => node.id === link.source);
-    const target = nodes.find(node => node.id === link.target);
-    if (!source || !target) continue;
-
-    const line = createSvgElement('line', {
-      x1: source.x,
-      y1: source.y,
-      x2: target.x,
-      y2: target.y,
-      class: `link ${source.status === 'failed' || target.status === 'failed' ? 'failed' : ''}`
-    });
-    linkLayer.appendChild(line);
+  function svgElement(tag, attributes = {}) {
+    const element = document.createElementNS(SVG_NS, tag);
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, String(value));
+    return element;
   }
-  svg.appendChild(linkLayer);
 
-  const nodeLayer = createSvgElement('g', { 'aria-label': 'Nodes' });
-  for (const node of nodes) {
-    const group = createSvgElement('g', {
-      class: `node ${node.status} ${node.id === selectedId ? 'selected' : ''}`,
-      transform: `translate(${node.x - 70} ${node.y - 42})`,
-      tabindex: '0',
-      role: 'button',
-      'aria-label': `${node.name}, ${node.status}`,
-      'data-id': node.id
+  function announce(message, kind = '') {
+    elements.message.textContent = message;
+    if (kind) elements.message.dataset.kind = kind;
+    else delete elements.message.dataset.kind;
+  }
+
+  function nodeById(id) {
+    return state.nodes.find(node => node.id === id);
+  }
+
+  function clampNode(node) {
+    node.x = Math.max(NODE_SIZE.width / 2, Math.min(VIEWBOX.width - NODE_SIZE.width / 2, node.x));
+    node.y = Math.max(NODE_SIZE.height / 2, Math.min(VIEWBOX.height - NODE_SIZE.height / 2, node.y));
+  }
+
+  function createMarker() {
+    const defs = svgElement('defs');
+    const marker = svgElement('marker', {
+      id: 'arrowhead', markerWidth: 9, markerHeight: 8, refX: 8, refY: 4,
+      orient: 'auto', markerUnits: 'strokeWidth'
     });
+    marker.appendChild(svgElement('path', { d: 'M0,0 L9,4 L0,8 z', fill: '#71879f' }));
+    defs.appendChild(marker);
+    return defs;
+  }
 
-    group.appendChild(createSvgElement('rect', { class: 'node-shell', width: 140, height: 84, rx: 8 }));
-    group.appendChild(createSvgElement('rect', { class: 'status-bar', width: 140, height: 5, rx: 8 }));
+  function renderLinks(layer) {
+    for (const link of state.links) {
+      const source = nodeById(link.source);
+      const target = nodeById(link.target);
+      if (!source || !target) continue;
+      const line = svgElement('line', {
+        x1: source.x, y1: source.y, x2: target.x, y2: target.y,
+        class: `link${source.status === 'failed' || target.status === 'failed' ? ' failed' : ''}`,
+        'marker-end': 'url(#arrowhead)',
+        'aria-label': `${source.name} affects ${target.name}`
+      });
+      layer.appendChild(line);
+    }
+  }
 
-    const label = createSvgElement('text', { class: 'node-label', x: 12, y: 34 });
-    label.textContent = node.name;
-    group.appendChild(label);
+  function renderNode(layer, node) {
+    const group = svgElement('g', {
+      class: `node${node.status === 'failed' ? ' failed' : ''}${node.id === state.selectedId ? ' selected' : ''}`,
+      transform: `translate(${node.x - NODE_SIZE.width / 2} ${node.y - NODE_SIZE.height / 2})`,
+      tabindex: '0', role: 'button', 'data-node-id': node.id,
+      'aria-label': `${node.name}, ${node.status}. Press Enter or Space to select. Use arrow keys to move.`
+    });
+    group.appendChild(svgElement('rect', { class: 'node-shell', width: NODE_SIZE.width, height: NODE_SIZE.height, rx: 9 }));
+    group.appendChild(svgElement('rect', { class: 'status-bar', width: NODE_SIZE.width, height: 5, rx: 3 }));
 
-    const status = createSvgElement('text', { class: 'status', x: 12, y: 56 });
+    const name = svgElement('text', { class: 'node-label', x: 13, y: 37 });
+    name.textContent = node.name;
+    group.appendChild(name);
+    const status = svgElement('text', { class: 'status', x: 13, y: 61 });
     status.textContent = node.status.toUpperCase();
     group.appendChild(status);
-
-    const connections = links.filter(link => link.source === node.id || link.target === node.id).length;
-    const meta = createSvgElement('text', { class: 'node-meta', x: 12, y: 73 });
-    meta.textContent = `${connections} connection${connections === 1 ? '' : 's'}`;
+    const connectionCount = state.links.filter(link => link.source === node.id || link.target === node.id).length;
+    const meta = svgElement('text', { class: 'node-meta', x: 13, y: 80 });
+    meta.textContent = `${connectionCount} connection${connectionCount === 1 ? '' : 's'}`;
     group.appendChild(meta);
-
-    group.addEventListener('pointerdown', event => startDrag(event, node));
-    group.addEventListener('click', event => {
-      event.stopPropagation();
-      if (!drag) handleNodeClick(node.id);
-    });
-    group.addEventListener('keydown', event => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventEvent();
-        handleNodeClick(node.id);
-      }
-    });
-
-    nodeLayer.appendChild(group);
+    layer.appendChild(group);
   }
-  svg.appendChild(nodeLayer);
 
-  updateInspector();
-}
-
-function handleNodeClick(id) {
-  if (linkMode) {
-    if (!linkSourceId) {
-      linkSourceId = id;
-      selectedId = id;
-      modeBanner.textContent = 'Choose a second node to complete the link.';
-    } else if (linkSourceId === id) {
-      modeBanner.textContent = 'Choose a different second node.';
-    } else {
-      const duplicate = links.some(link =>
-        (link.source === linkSourceId && link.target === id) ||
-        (link.source === id && link.target === linkSourceId)
-      );
-      if (!duplicate) {
-        links.push({ id: `link-${Date.now()}`, source: linkSourceId, target: id });
-      }
-      setLinkMode(false);
-      linkSourceId = null;
+  function updateInspector() {
+    const node = nodeById(state.selectedId);
+    if (!node) {
+      elements.name.textContent = 'No node selected';
+      elements.status.textContent = '—';
+      elements.links.textContent = '—';
+      elements.deleteButton.disabled = true;
+      elements.failButton.disabled = true;
+      return;
     }
-  } else {
-    selectedId = id;
+    const outgoing = state.links.filter(link => link.source === node.id).length;
+    const incoming = state.links.filter(link => link.target === node.id).length;
+    elements.name.textContent = node.name;
+    elements.status.textContent = node.status;
+    elements.links.textContent = `${outgoing} outgoing · ${incoming} incoming`;
+    elements.deleteButton.disabled = false;
+    elements.failButton.disabled = false;
   }
-  render();
-}
 
-function startDrag(event, node) {
-  event.stopPropagation();
-  if (linkMode) return;
-  svg.setPointerCapture?.(event.pointerId);
-  const point = pointFromEvent(event);
-  drag = { id: node.id, dx: point.x - node.x, dy: point.y - node.y, moved: false };
-}
+  function render() {
+    elements.svg.replaceChildren();
+    elements.svg.appendChild(createMarker());
+    const linkLayer = svgElement('g', { 'aria-label': 'Directed dependencies' });
+    renderLinks(linkLayer);
+    elements.svg.appendChild(linkLayer);
+    const nodeLayer = svgElement('g', { 'aria-label': 'System nodes' });
+    state.nodes.forEach(node => renderNode(nodeLayer, node));
+    elements.svg.appendChild(nodeLayer);
+    updateInspector();
+  }
 
-svg.addEventListener('pointermove', event => {
-  if (!drag) return;
-  const point = pointFromEvent(event);
-  const node = nodes.find(item => item.id === drag.id);
-  if (!node) return;
-  node.x = Math.max(70, Math.min(svg.clientWidth - 70, point.x - drag.dx));
-  node.y = Math.max(42, Math.min(svg.clientHeight - 42, point.y - drag.dy));
-  drag.moved = true;
-  render();
-});
+  function focusSelectedNode() {
+    const selected = [...elements.svg.querySelectorAll('[data-node-id]')]
+      .find(node => node.dataset.nodeId === state.selectedId);
+    selected?.focus({ preventScroll: true });
+  }
 
-svg.addEventListener('pointerup', () => {
-  if (drag?.moved) selectedId = drag.id;
-  drag = null;
-});
-
-svg.addEventListener('pointerleave', () => {
-  if (drag) drag = null;
-});
-
-svg.addEventListener('click', () => {
-  if (!linkMode) {
-    selectedId = null;
+  function selectNode(id, focus = false) {
+    state.selectedId = id;
     render();
+    if (focus) focusSelectedNode();
   }
-});
 
-function setLinkMode(enabled) {
-  linkMode = enabled;
-  linkSourceId = null;
-  addLinkButton.classList.toggle('active', enabled);
-  modeBanner.classList.toggle('active', enabled);
-  modeBanner.textContent = enabled ? 'Select the first node for the new link.' : '';
-  if (enabled) selectedId = null;
-}
+  function setLinkMode(enabled) {
+    state.linkMode = enabled;
+    state.linkSourceId = null;
+    elements.linkButton.classList.toggle('active', enabled);
+    elements.linkButton.setAttribute('aria-pressed', String(enabled));
+    announce(enabled ? 'Link mode: select the source system, then the system it affects. Press Escape to cancel.' : 'Select a node to inspect it. Drag nodes to move them.');
+  }
 
-function addNode() {
-  const count = nodes.length + 1;
-  const id = `node-${Date.now()}`;
-  nodes.push({
-    id,
-    name: `Node ${count}`,
-    x: 120 + ((count * 137) % Math.max(280, svg.clientWidth - 260)),
-    y: 150 + ((count * 97) % Math.max(220, svg.clientHeight - 220)),
-    status: 'healthy'
+  function hasLink(sourceId, targetId) {
+    return state.links.some(link => link.source === sourceId && link.target === targetId);
+  }
+
+  function handleNodeActivation(id, focus = false) {
+    if (!nodeById(id)) return;
+    if (!state.linkMode) {
+      state.selectedId = id;
+      render();
+      if (focus) focusSelectedNode();
+      announce(`${nodeById(id).name} selected.`);
+      return;
+    }
+    if (!state.linkSourceId) {
+      state.linkSourceId = id;
+      state.selectedId = id;
+      render();
+      announce(`Source selected: ${nodeById(id).name}. Now choose the system it affects.`);
+      return;
+    }
+    if (state.linkSourceId === id) {
+      announce('A system cannot link to itself. Choose a different target.', 'error');
+      return;
+    }
+    if (hasLink(state.linkSourceId, id)) {
+      announce('That dependency already exists. Choose a different target.', 'error');
+      return;
+    }
+    const source = nodeById(state.linkSourceId);
+    const target = nodeById(id);
+    state.links.push({ id: `link-${Date.now()}-${state.links.length}`, source: source.id, target: target.id });
+    state.selectedId = target.id;
+    setLinkMode(false);
+    render();
+    announce(`Dependency added: ${source.name} affects ${target.name}.`, 'success');
+  }
+
+  function pointFromEvent(event) {
+    const rect = elements.svg.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * VIEWBOX.width / rect.width,
+      y: (event.clientY - rect.top) * VIEWBOX.height / rect.height
+    };
+  }
+
+  function nodeFromEventTarget(target) {
+    const group = target instanceof Element ? target.closest('[data-node-id]') : null;
+    return group && elements.svg.contains(group) ? group : null;
+  }
+
+  elements.svg.addEventListener('pointerdown', event => {
+    const group = nodeFromEventTarget(event.target);
+    if (!group || event.button !== 0 || state.linkMode) return;
+    const node = nodeById(group.dataset.nodeId);
+    if (!node) return;
+    event.preventDefault();
+    const point = pointFromEvent(event);
+    state.drag = { id: node.id, offsetX: point.x - node.x, offsetY: point.y - node.y, moved: false };
+    elements.svg.setPointerCapture?.(event.pointerId);
   });
-  selectedId = id;
-  setLinkMode(false);
-  render();
-}
 
-function failCascade() {
-  if (!selectedId) {
-    modeBanner.textContent = 'Select a node first, then trigger Fail selected.';
-    modeBanner.classList.add('active');
-    setTimeout(() => {
-      modeBanner.textContent = '';
-      modeBanner.classList.remove('active');
-    }, 2200);
-    return;
-  }
+  elements.svg.addEventListener('pointermove', event => {
+    if (!state.drag) return;
+    const point = pointFromEvent(event);
+    const node = nodeById(state.drag.id);
+    if (!node) return;
+    const nextX = point.x - state.drag.offsetX;
+    const nextY = point.y - state.drag.offsetY;
+    if (!state.drag.moved && Math.hypot(nextX - node.x, nextY - node.y) < 3) return;
+    state.drag.moved = true;
+    node.x = nextX;
+    node.y = nextY;
+    clampNode(node);
+    render();
+  });
 
-  nodes.forEach(node => node.status = 'healthy');
-  const affected = new Set([selectedId]);
-  let changed = true;
-
-  while (changed) {
-    changed = false;
-    for (const link of links) {
-      if (affected.has(link.source) && !affected.has(link.target)) {
-        affected.add(link.target);
-        changed = true;
-      }
-      if (affected.has(link.target) && !affected.has(link.source)) {
-        affected.add(link.source);
-        changed = true;
-      }
+  function finishDrag(event) {
+    if (!state.drag) return;
+    const drag = state.drag;
+    state.drag = null;
+    if (drag.moved) {
+      state.selectedId = drag.id;
+      state.suppressClick = true;
+      render();
+      announce(`${nodeById(drag.id)?.name ?? 'System'} moved.`);
+      window.setTimeout(() => { state.suppressClick = false; }, 0);
+    }
+    if (event && elements.svg.hasPointerCapture?.(event.pointerId)) {
+      elements.svg.releasePointerCapture(event.pointerId);
     }
   }
 
-  nodes.forEach(node => {
-    if (affected.has(node.id)) node.status = 'failed';
+  elements.svg.addEventListener('pointerup', finishDrag);
+  elements.svg.addEventListener('pointercancel', finishDrag);
+
+  elements.svg.addEventListener('click', event => {
+    if (state.suppressClick) {
+      state.suppressClick = false;
+      return;
+    }
+    const group = nodeFromEventTarget(event.target);
+    if (group) {
+      handleNodeActivation(group.dataset.nodeId, false);
+    } else if (!state.linkMode && state.selectedId) {
+      state.selectedId = null;
+      render();
+    }
   });
+
+  elements.svg.addEventListener('keydown', event => {
+    const group = nodeFromEventTarget(event.target);
+    if (event.key === 'Escape' && state.linkMode) {
+      event.preventDefault();
+      setLinkMode(false);
+      render();
+      return;
+    }
+    if (!group) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      handleNodeActivation(group.dataset.nodeId, true);
+      return;
+    }
+    const node = nodeById(group.dataset.nodeId);
+    if (!node) return;
+    const step = event.shiftKey ? 20 : 5;
+    const delta = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    node.x += delta[0];
+    node.y += delta[1];
+    clampNode(node);
+    state.selectedId = node.id;
+    render();
+    focusSelectedNode();
+    announce(`${node.name} moved with the keyboard.`);
+  });
+
+  elements.linkButton.addEventListener('click', () => setLinkMode(!state.linkMode));
+
+  elements.failButton.addEventListener('click', () => {
+    const selected = nodeById(state.selectedId);
+    if (!selected) {
+      announce('Select a system first, then choose Fail selected.', 'error');
+      return;
+    }
+    for (const node of state.nodes) node.status = 'healthy';
+    const affected = new Set([selected.id]);
+    const pending = [selected.id];
+    while (pending.length) {
+      const sourceId = pending.shift();
+      for (const link of state.links) {
+        if (link.source === sourceId && !affected.has(link.target)) {
+          affected.add(link.target);
+          pending.push(link.target);
+        }
+      }
+    }
+    for (const node of state.nodes) {
+      if (affected.has(node.id)) node.status = 'failed';
+    }
+    render();
+    announce(`${affected.size} system${affected.size === 1 ? '' : 's'} failed, following outgoing dependencies from ${selected.name}.`, 'error');
+  });
+
+  elements.deleteButton.addEventListener('click', () => {
+    const selected = nodeById(state.selectedId);
+    if (!selected) return;
+    state.nodes = state.nodes.filter(node => node.id !== selected.id);
+    state.links = state.links.filter(link => link.source !== selected.id && link.target !== selected.id);
+    state.selectedId = null;
+    if (state.linkSourceId === selected.id) setLinkMode(false);
+    render();
+    announce(`${selected.name} and its connected links were deleted.`, 'success');
+  });
+
+  elements.resetButton.addEventListener('click', () => {
+    state.nodes = defaultNodes.map(node => ({ ...node }));
+    state.links = defaultLinks.map(link => ({ ...link }));
+    state.selectedId = null;
+    state.drag = null;
+    state.nextNodeNumber = 1;
+    setLinkMode(false);
+    render();
+    announce('Topology reset to the five default systems.', 'success');
+  });
+
+  state.nodes = defaultNodes.map(node => ({ ...node }));
+  state.links = defaultLinks.map(link => ({ ...link }));
   render();
-}
-
-function deleteSelected() {
-  if (!selectedId) return;
-  nodes = nodes.filter(node => node.id !== selectedId);
-  links = links.filter(link => link.source !== selectedId && link.target !== selectedId);
-  selectedId = null;
-  setLinkMode(false);
-  render();
-}
-
-function updateInspector() {
-  const node = nodes.find(item => item.id === selectedId);
-  if (!node) {
-    selectedName.textContent = 'No node selected';
-    selectedStatus.textContent = '—';
-    selectedLinks.textContent = '—';
-    deleteButton.disabled = true;
-    return;
-  }
-
-  const connectionCount = links.filter(link => link.source === node.id || link.target === node.id).length;
-  selectedName.textContent = node.name;
-  selectedStatus.textContent = node.status;
-  selectedLinks.textContent = String(connectionCount);
-  deleteButton.disabled = false;
-}
-
-addNodeButton.addEventListener('click', addNode);
-addLinkButton.addEventListener('click', () => setLinkMode(!linkMode));
-simulateButton.addEventListener('click', failCascade);
-resetButton.addEventListener('click', () => {
-  cloneInitialState();
-  render();
-});
-deleteButton.addEventListener('click', deleteSelected);
-
-cloneInitialState();
-render();
+})();
