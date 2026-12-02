@@ -17,6 +17,8 @@
       </div>
       <div class="toolbar" aria-label="Topology controls">
         <button id="add-link" class="button" type="button" aria-pressed="false">Create link</button>
+        <button id="undo" class="button" type="button" disabled aria-label="Undo topology edit">Undo</button>
+        <button id="redo" class="button" type="button" disabled aria-label="Redo topology edit">Redo</button>
         <button id="fail-selected" class="button danger" type="button">Fail selected</button>
         <button id="delete-selected" class="button" type="button" disabled>Delete selected</button>
         <button id="reset" class="button" type="button">Reset</button>
@@ -27,20 +29,20 @@
 
     <section class="workspace" aria-label="System topology workspace">
       <div class="canvas-panel">
-        <svg id="topology" viewBox="0 0 1000 650" preserveAspectRatio="none" role="application" aria-label="Interactive dependency topology. Use Tab to focus nodes, Enter or Space to select, and arrow keys to move a focused node."></svg>
+        <div class="viewport-controls" aria-label="Canvas zoom controls">
+          <button id="zoom-in" class="icon-button" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+          <button id="zoom-out" class="icon-button" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+          <button id="reset-view" class="icon-button reset-view" type="button" aria-label="Reset view" title="Reset view">Reset view</button>
+        </div>
+        <svg id="topology" viewBox="0 0 1000 650" preserveAspectRatio="none" role="application" aria-label="Interactive dependency topology. Use Tab to focus nodes or links; arrow keys move focused nodes. Drag empty canvas to pan; use the mouse wheel to zoom."></svg>
       </div>
 
       <aside class="inspector" aria-labelledby="inspector-title">
         <p class="eyebrow">INSPECTOR</p>
-        <h2 id="inspector-title">Selected system</h2>
-        <p id="selected-name" class="selected-name">No node selected</p>
-        <dl>
-          <dt>Status</dt>
-          <dd id="selected-status">—</dd>
-          <dt>Dependencies</dt>
-          <dd id="selected-links">—</dd>
-        </dl>
-        <p class="inspector-hint">Links point from a system to the systems it can affect.</p>
+        <h2 id="inspector-title">Selected item</h2>
+        <div id="inspector-fields" class="inspector-fields">
+          <p class="empty-inspector">Select a node or dependency to view and edit its details.</p>
+        </div>
       </aside>
     </section>
   </main>
