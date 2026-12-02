@@ -9,13 +9,14 @@
   <script src="app.js" defer></script>
 </head>
 <body>
+  <a class="skip-link" href="#topology">Skip to topology canvas</a>
   <main class="app-shell">
     <header class="topbar">
       <div class="brand">
         <p class="eyebrow">SYSTEM DIAGNOSTICS</p>
         <h1>SysMesh</h1>
       </div>
-      <div class="toolbar" aria-label="Topology and simulation controls">
+      <nav class="toolbar" aria-label="Topology and simulation controls">
         <button id="add-link" class="button" type="button" aria-pressed="false">Create link</button>
         <button id="undo" class="button" type="button" disabled aria-label="Undo topology edit">Undo</button>
         <button id="redo" class="button" type="button" disabled aria-label="Redo topology edit">Redo</button>
@@ -25,10 +26,8 @@
         <button id="reset-simulation" class="button" type="button" disabled>Reset simulation</button>
         <label class="speed-control" for="simulation-speed">Speed
           <select id="simulation-speed" aria-label="Simulation speed">
-            <option value="0.5">0.5×</option>
-            <option value="1" selected>1×</option>
-            <option value="2">2×</option>
-            <option value="4">4×</option>
+            <option value="0.5">0.5×</option><option value="1" selected>1×</option>
+            <option value="2">2×</option><option value="4">4×</option>
           </select>
         </label>
         <button id="delete-selected" class="button" type="button" disabled>Delete selected</button>
@@ -40,14 +39,14 @@
         <button id="export-json" class="button" type="button">Export JSON</button>
         <button id="import-json" class="button" type="button">Import JSON</button>
         <input id="import-file" type="file" accept="application/json,.json" hidden>
-      </div>
+      </nav>
     </header>
 
     <p id="status-message" class="status-message" role="status" aria-live="polite">Select a node or dependency to inspect and edit it.</p>
 
     <section class="workspace" aria-label="System topology workspace">
       <div class="canvas-panel">
-        <div class="viewport-controls" aria-label="Canvas zoom controls">
+        <div class="viewport-controls" role="group" aria-label="Canvas zoom controls">
           <button id="zoom-in" class="icon-button" type="button" aria-label="Zoom in" title="Zoom in">+</button>
           <button id="zoom-out" class="icon-button" type="button" aria-label="Zoom out" title="Zoom out">−</button>
           <button id="reset-view" class="icon-button reset-view" type="button" aria-label="Reset view" title="Reset view">Reset view</button>
@@ -63,15 +62,10 @@
         </div>
         <section class="trace-panel" aria-labelledby="trace-title">
           <div class="trace-heading">
-            <div>
-              <p class="eyebrow">SIMULATION</p>
-              <h3 id="trace-title">Cascade trace</h3>
-            </div>
+            <div><p class="eyebrow">SIMULATION</p><h3 id="trace-title">Cascade trace</h3></div>
             <span id="simulation-state" class="simulation-state">Idle</span>
           </div>
-          <ol id="cascade-trace" class="cascade-trace" aria-live="polite">
-            <li class="trace-empty">Start a cascade to see propagation order.</li>
-          </ol>
+          <ol id="cascade-trace" class="cascade-trace" aria-live="polite"><li class="trace-empty">Start a cascade to see propagation order.</li></ol>
         </section>
       </aside>
     </section>

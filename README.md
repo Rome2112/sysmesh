@@ -1,44 +1,67 @@
 # SysMesh
 
-SysMesh is a dependency-free browser app for exploring a directed system topology and configurable cascade-failure scenarios.
+SysMesh is a dependency-free browser application for editing system dependency maps and exploring configurable cascade failures. It uses plain HTML, CSS, JavaScript, and SVG; there is no framework, package installation, backend, or build step.
 
-## Milestones
+## Features
 
-- **Milestone 1:** responsive dark interface, five default systems and four directed dependencies, pointer and keyboard node movement, link creation, deletion, reset, and basic cascade failure.
-- **Milestone 2:** edit node names and descriptions; select links to edit direction, type, latency, and traffic; undo/redo topology edits; zoom and pan the canvas.
-- **Milestone 3:** compact direction-aware link markers; per-link cascade probability and delay; healthy, degraded, recovering, and failed states; run/pause, step, speed selection, ordered trace, and simulation-only reset.
-- **Milestone 4:** explicit local save/load/clear, versioned JSON import/export, import validation, and confirmation safeguards for destructive changes.
-
-No backend, build step, or external dependency is required. Saved browser workspaces are stored locally under the browser's site storage; they are not synced between devices.
+- Five example services with directed dependencies, draggable node cards, keyboard movement, and link creation.
+- Inspector editing for node names/descriptions and link direction, type, latency, traffic, and propagation probability.
+- Link self/duplicate protection, node/link deletion, topology reset, and undo/redo.
+- SVG pan/zoom, compact direction-aware arrow markers, and touch-friendly pointer interaction.
+- Cascade simulation with healthy/degraded/recovering/failed states, adjustable speed, run/pause, step controls, delay/probability rules, and ordered trace.
+- Browser-local save/load/clear and versioned JSON import/export with schema validation and destructive-action confirmations.
+- Responsive dark interface, keyboard-accessible controls, visible focus rings, and live status announcements.
 
 ## Run locally
 
-Open `index.html` in a modern browser, or serve this directory with any static file server. For example:
+Open `index.html` directly, or serve the project root using any static server. Serving over HTTP is recommended so browser storage and file APIs behave consistently.
 
 ```sh
 python3 -m http.server 8000
 ```
 
-Then visit `http://localhost:8000`.
+Open <http://localhost:8000>.
 
 ## Controls
 
-- Select a node or link to edit it in the inspector. Node name and description, and link direction, type, delay, probability, and traffic level are editable.
-- Drag nodes to move them. When focused, arrow keys move a node; hold Shift for larger steps.
-- Choose **Create link**, select the source node, then its target. Escape cancels. Self-links and duplicate or overlapping connections are rejected.
-- Drag empty canvas to pan. Use the mouse wheel or zoom controls to zoom, and **Reset view** to return to the default viewport.
-- **Undo** and **Redo** (also Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z) reverse or reapply topology edits.
-- Select a node and choose **Start cascade**. Each outgoing dependency schedules a propagation event using its delay (milliseconds) and probability (0–100%). Bidirectional links propagate either way.
-- **Run** automatically processes scheduled events, with the selected speed scaling event delays. **Pause** stops the run; **Step** processes one event. The trace lists outcomes in processing order.
-- **Reset simulation** restores all node statuses to healthy and clears the trace without changing topology or link settings. **Reset topology** restores the default graph after confirmation.
-- **Save** stores the current versioned workspace in this browser's localStorage. **Load** validates and replaces the current workspace from that saved copy. **Clear saved** removes only the saved copy.
-- **Export JSON** downloads a versioned workspace file. **Import JSON** validates the format, schema, bounds, and version before replacing current data; unsupported versions and malformed files are rejected safely.
+- **Select/edit:** select a node or link on the canvas or with Tab, then Enter/Space. Edit the selected item's properties in the inspector.
+- **Move nodes:** drag with a mouse/touch pointer, or focus a node and use arrow keys; hold Shift for larger keyboard steps.
+- **Create dependencies:** choose **Create link**, select the source, then the target. Escape exits link mode. Self-links and duplicate/overlapping links are blocked.
+- **Pan/zoom:** drag empty canvas to pan; use the wheel or +/− buttons to zoom. **Reset view** returns to the original viewport.
+- **History:** **Undo**/**Redo** or Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. Topology edits are tracked; simulation state is separate.
+- **Simulate:** select a node and choose **Start cascade**. **Run**/**Pause** or **Step** through events. Link delay is in milliseconds; probability is 0–100%; the speed selector scales the schedule. The trace shows outcomes in event order.
+- **Simulation reset:** restores node statuses and clears the trace without changing topology or link settings.
+- **Topology reset/deletion:** destructive actions request confirmation. **Reset topology** restores the five default nodes and four links.
+- **Browser storage:** **Save** stores the current workspace in this browser's localStorage; **Load** validates and replaces the current workspace; **Clear saved** removes only the saved copy.
+- **Files:** **Export JSON** downloads a workspace. **Import JSON** validates the file before replacing the current graph and simulation setup.
 
-The JSON format uses `format: "sysmesh-workspace"` and `version: 1`. It contains the node and link arrays plus simulation speed. Importing or loading stops an active simulation and starts with an empty trace; topology, node state, per-link simulation settings, and speed are retained from the imported/saved workspace.
+## Versioned workspace JSON
+
+The supported format is version 1. It stores node positions and descriptions, link direction/type/delay/probability/traffic, and the simulation speed. Runtime trace/timer state is deliberately not exported.
+
+```json
+{
+  "format": "sysmesh-workspace",
+  "version": 1,
+  "nodes": [
+    { "id": "gateway", "name": "API Gateway", "description": "Public entry point", "x": 500, "y": 105, "status": "healthy" }
+  ],
+  "links": [
+    { "id": "gateway-api", "source": "gateway", "target": "api", "direction": "directed", "type": "dependency", "latency": 20, "probability": 100, "traffic": "medium" }
+  ],
+  "simulation": { "speed": 1 }
+}
+```
+
+Imports require `format`, supported `version`, valid unique IDs, in-range coordinates, valid link endpoints/properties, and an allowed speed (0.5, 1, 2, or 4). Malformed, oversized, duplicate, or unsupported-version documents are rejected without replacing the active workspace.
+
+## Lightweight browser tests
+
+No test framework or dependency is required. Start the local server as above, then open <http://localhost:8000/tests/> and press **Run tests**. The browser runner loads the real application in a same-origin frame and covers default topology initialization, link creation and duplicate/self-link rejection, deletion, reset, cascade ordering, JSON version validation, and localStorage save/load. It reports each assertion in the page.
 
 ## GitHub Pages
 
-Configure Pages to publish from the `main` branch and the `/(root)` directory. Relative asset paths support deployment from a repository subpath.
+The app references `style.css` and `app.js` with relative paths, and the test runner uses paths relative to its own directory. To publish the app, configure repository **Settings → Pages** to deploy from the `main` branch and `/(root)`. The expected site URL is <https://rome2112.github.io/sysmesh/>. The `/tests/` page can also be opened from the published site to run the browser checks. No workflow or build configuration is required.
 
 ## License
 

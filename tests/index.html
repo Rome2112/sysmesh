@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SysMesh browser tests</title>
+  <style>
+    body { font: 16px/1.5 system-ui,sans-serif; margin: 2rem; background:#080d14; color:#edf5ff; }
+    h1 { font-size:1.5rem; } #results { padding-left:1.5rem; } .pass { color:#32c98d; } .fail { color:#ef6672; }
+    iframe { position:absolute; width:1px; height:1px; left:-10000px; border:0; }
+    #summary { font-weight:700; } button { padding:.6rem 1rem; }
+  </style>
+</head>
+<body>
+  <h1>SysMesh lightweight browser tests</h1>
+  <p>Runs against the real application in a same-origin frame. No packages or build step required.</p>
+  <button id="run" type="button">Run tests</button>
+  <p id="summary" role="status" aria-live="polite">Ready.</p>
+  <ol id="results"></ol>
+  <iframe id="app" title="SysMesh app test frame" src="../index.html"></iframe>
+  <script src="tests.js" defer></script>
+</body>
+</html>
