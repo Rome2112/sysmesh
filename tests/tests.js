@@ -19,7 +19,7 @@
   function node(id) {
     const element = appDocument().querySelector(`[data-node-id="${id}"]`);
     assert(element, `Expected topology node ${id} to exist`);
-    element.dispatchEvent(new appWindow().MouseEvent('click', { bubbles: true }));
+    element.dispatchEvent(new (appWindow().MouseEvent)('click', { bubbles: true }));
     return element;
   }
   async function freshApp() {
@@ -38,12 +38,21 @@
     transfer.items.add(file);
     const input = appDocument().getElementById('import-file');
     input.files = transfer.files;
-    input.dispatchEvent(new win.Event('change', { bubbles: true }));
+    input.dispatchEvent(new (win.Event)('change', { bubbles: true }));
     await pause(80);
   }
   async function test(name, fn) {
-    try { await fn(); results.insertAdjacentHTML('beforeend', `<li class="pass">PASS — ${name}</li>`); return true; }
-    catch (error) { results.insertAdjacentHTML('beforeend', `<li class="fail">FAIL — ${name}: ${String(error.message).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}</li>`); return false; }
+    try {
+      await fn();
+      results.insertAdjacentHTML('beforeend', `<li class="pass">PASS — ${name}</li>`);
+      return true;
+    } catch (error) {
+      const escaped = String(error.message).replace(/[&<>"']/g, character => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[character]));
+      results.insertAdjacentHTML('beforeend', `<li class="fail">FAIL — ${name}: ${escaped}</li>`);
+      return false;
+    }
   }
 
   button.addEventListener('click', async () => {
@@ -107,9 +116,9 @@
       node('gateway');
       const name = appDocument().querySelector('[aria-label="Node name"]');
       assert(name, 'Node inspector name field should exist');
-      name.value = 'Saved Gateway'; name.dispatchEvent(new appWindow().Event('change', { bubbles: true }));
+      name.value = 'Saved Gateway'; name.dispatchEvent(new (appWindow().Event)('change', { bubbles: true }));
       click('#save-local');
-      name.value = 'Temporary'; name.dispatchEvent(new appWindow().Event('change', { bubbles: true }));
+      name.value = 'Temporary'; name.dispatchEvent(new (appWindow().Event)('change', { bubbles: true }));
       click('#load-local');
       assert(appDocument().querySelector('[aria-label="Node name"]')?.value === 'Saved Gateway', 'Load should restore saved node name');
     });
