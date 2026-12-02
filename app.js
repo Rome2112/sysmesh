@@ -10,7 +10,9 @@
     svg: $('topology'), linkButton: $('add-link'), failButton: $('fail-selected'),
     deleteButton: $('delete-selected'), resetButton: $('reset'), message: $('status-message'),
     inspector: $('inspector-fields'), undoButton: $('undo'), redoButton: $('redo'),
-    zoomIn: $('zoom-in'), zoomOut: $('zoom-out'), resetView: $('reset-view')
+    zoomIn: $('zoom-in'), zoomOut: $('zoom-out'), resetView: $('reset-view'),
+    runPause: $('run-pause'), stepSimulation: $('step-simulation'), resetSimulation: $('reset-simulation'),
+    speed: $('simulation-speed'), trace: $('cascade-trace'), simulationState: $('simulation-state')
   };
 
   const defaultNodes = [
@@ -21,17 +23,21 @@
     { id: 'worker', name: 'Background Worker', description: 'Processes queued jobs.', x: 795, y: 535, status: 'healthy' }
   ];
   const defaultLinks = [
-    { id: 'gateway-auth', source: 'gateway', target: 'auth', direction: 'directed', type: 'dependency', latency: 20, traffic: 'medium' },
-    { id: 'gateway-database', source: 'gateway', target: 'database', direction: 'directed', type: 'dependency', latency: 12, traffic: 'high' },
-    { id: 'gateway-queue', source: 'gateway', target: 'queue', direction: 'directed', type: 'dependency', latency: 8, traffic: 'medium' },
-    { id: 'queue-worker', source: 'queue', target: 'worker', direction: 'directed', type: 'dependency', latency: 35, traffic: 'low' }
+    { id: 'gateway-auth', source: 'gateway', target: 'auth', direction: 'directed', type: 'dependency', latency: 20, probability: 100, traffic: 'medium' },
+    { id: 'gateway-database', source: 'gateway', target: 'database', direction: 'directed', type: 'dependency', latency: 12, probability: 100, traffic: 'high' },
+    { id: 'gateway-queue', source: 'gateway', target: 'queue', direction: 'directed', type: 'dependency', latency: 8, probability: 100, traffic: 'medium' },
+    { id: 'queue-worker', source: 'queue', target: 'worker', direction: 'directed', type: 'dependency', latency: 35, probability: 100, traffic: 'low' }
   ];
 
   const state = {
     nodes: [], links: [], selected: null, linkMode: false, linkSourceId: null,
     drag: null, pan: null, suppressClick: false,
     view: { x: 0, y: 0, width: WORLD.width, height: WORLD.height },
-    undoStack: [], redoStack: []
+    undoStack: [], redoStack: [],
+    simulation: {
+      running: false, started: false, queue: [], discovered: new Set(), trace: [],
+      timer: null, clock: 0, speed: 1, sequence: 0
+    }
   };
 
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
@@ -89,14 +95,32 @@
     for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, String(value));
     return element;
   }
+
+  // Marker dimensions are specified in SVG user units, not multiplied by stroke width.
   function createMarkers() {
     const defs = svgElement('defs');
     for (const [id, fill] of [['arrowhead', '#71879f'], ['arrowhead-selected', '#42cad8']]) {
-      const marker = svgElement('marker', { id, markerWidth: 9, markerHeight: 8, refX: 8, refY: 4, orient: 'auto-start-reverse', markerUnits: 'strokeWidth' });
+      const marker = svgElement('marker', {
+        id, viewBox: '0 0 10 8', markerWidth: 10, markerHeight: 8,
+        refX: 9, refY: 4, orient: 'auto-start-reverse', markerUnits: 'userSpaceOnUse'
+      });
       marker.appendChild(svgElement('path', { d: 'M0,0 L9,4 L0,8 z', fill }));
       defs.appendChild(marker);
     }
     return defs;
+  }
+  function clippedEndpoints(source, target) {
+    const dx = target.x - source.x;
+    const dy = target.y - source.y;
+    if (!dx && !dy) return { x1: source.x, y1: source.y, x2: target.x, y2: target.y };
+    const scale = Math.min(
+      (NODE_SIZE.width / 2) / Math.max(Math.abs(dx), 0.0001),
+      (NODE_SIZE.height / 2) / Math.max(Math.abs(dy), 0.0001)
+    );
+    return {
+      x1: source.x + dx * scale, y1: source.y + dy * scale,
+      x2: target.x - dx * scale, y2: target.y - dy * scale
+    };
   }
   function renderLinks(layer) {
     for (const link of state.links) {
@@ -104,19 +128,18 @@
       const target = nodeById(link.target);
       if (!source || !target) continue;
       const selected = state.selected?.kind === 'link' && state.selected.id === link.id;
+      const endpoints = clippedEndpoints(source, target);
       const group = svgElement('g', {
         class: `link-group${selected ? ' selected' : ''}`,
         'data-link-id': link.id, tabindex: '0', role: 'button',
-        'aria-label': `${source.name} ${link.direction === 'bidirectional' ? 'is connected bidirectionally with' : 'affects'} ${target.name}; ${link.type}, ${link.latency} milliseconds, ${link.traffic} traffic. Press Enter or Space to edit.`
+        'aria-label': `${source.name} ${link.direction === 'bidirectional' ? 'is connected bidirectionally with' : 'affects'} ${target.name}; ${link.type}, ${link.latency} milliseconds, ${link.probability ?? 100} percent probability, ${link.traffic} traffic. Press Enter or Space to edit.`
       });
-      const shared = {
-        x1: source.x, y1: source.y, x2: target.x, y2: target.y,
-        'marker-end': `url(#${selected ? 'arrowhead-selected' : 'arrowhead'})`
-      };
-      if (link.direction === 'bidirectional') shared['marker-start'] = `url(#${selected ? 'arrowhead-selected' : 'arrowhead'})`;
-      group.appendChild(svgElement('line', { ...shared, class: 'link-hit' }));
+      const markerId = selected ? 'arrowhead-selected' : 'arrowhead';
+      const markerAttributes = { 'marker-end': `url(#${markerId})` };
+      if (link.direction === 'bidirectional') markerAttributes['marker-start'] = `url(#${markerId})`;
+      group.appendChild(svgElement('line', { ...endpoints, class: 'link-hit' }));
       group.appendChild(svgElement('line', {
-        ...shared,
+        ...endpoints, ...markerAttributes,
         class: `link${selected ? ' selected' : ''}${source.status === 'failed' || target.status === 'failed' ? ' failed' : ''}`
       }));
       layer.appendChild(group);
@@ -125,7 +148,7 @@
   function renderNode(layer, node) {
     const selected = state.selected?.kind === 'node' && state.selected.id === node.id;
     const group = svgElement('g', {
-      class: `node${node.status === 'failed' ? ' failed' : ''}${selected ? ' selected' : ''}`,
+      class: `node status-${node.status}${selected ? ' selected' : ''}`,
       transform: `translate(${node.x - NODE_SIZE.width / 2} ${node.y - NODE_SIZE.height / 2})`,
       tabindex: '0', role: 'button', 'data-node-id': node.id,
       'aria-label': `${node.name}, ${node.status}. Press Enter or Space to select. Use arrow keys to move.`
@@ -157,6 +180,7 @@
     state.nodes.forEach(node => renderNode(nodes, node));
     elements.svg.appendChild(nodes);
     renderInspector();
+    renderSimulation();
     updateHistoryControls();
   }
   function makeField(labelText, control, hint = '') {
@@ -192,11 +216,10 @@
     select.value = value;
     return select;
   }
-  function commitFieldChange(target, property, value, control, normalize = value => value) {
-    const normalized = normalize(value);
-    if (target[property] === normalized) return;
+  function commitFieldChange(target, property, value) {
+    if (target[property] === value) return;
     const before = snapshot();
-    target[property] = normalized;
+    target[property] = value;
     recordHistory(before);
     render();
     announce('Changes saved. Use Undo to reverse this edit.', 'success');
@@ -223,16 +246,16 @@
       name.addEventListener('change', () => {
         const value = name.value.trim();
         if (!value) { name.value = item.name; announce('Node name cannot be empty.', 'error'); return; }
-        commitFieldChange(item, 'name', value, name);
+        commitFieldChange(item, 'name', value);
       });
       elements.inspector.appendChild(makeField('Name', name));
       const description = textControl(item.description || '', 'Describe this system…', true);
       description.setAttribute('aria-label', 'Node description');
-      description.addEventListener('change', () => commitFieldChange(item, 'description', description.value.trim(), description));
+      description.addEventListener('change', () => commitFieldChange(item, 'description', description.value.trim()));
       elements.inspector.appendChild(makeField('Description', description));
       const status = document.createElement('p');
-      status.className = 'detail-row';
-      status.textContent = `Status: ${item.status}`;
+      status.className = `detail-row state-text state-${item.status}`;
+      status.textContent = `Simulation status: ${item.status}`;
       elements.inspector.appendChild(status);
       const connections = document.createElement('p');
       connections.className = 'detail-row';
@@ -255,27 +278,32 @@
         announce('That direction would duplicate an existing connection.', 'error');
         return;
       }
-      commitFieldChange(item, 'direction', direction.value, direction);
+      commitFieldChange(item, 'direction', direction.value);
     });
     elements.inspector.appendChild(makeField('Direction', direction));
     const type = textControl(item.type || '', 'e.g. API call');
     type.setAttribute('aria-label', 'Link type');
-    type.addEventListener('change', () => {
-      const value = type.value.trim() || 'dependency';
-      commitFieldChange(item, 'type', value, type);
-    });
+    type.addEventListener('change', () => commitFieldChange(item, 'type', type.value.trim() || 'dependency'));
     elements.inspector.appendChild(makeField('Link type', type));
     const latency = document.createElement('input');
     latency.type = 'number'; latency.min = '0'; latency.max = '999999'; latency.step = '1'; latency.value = String(item.latency ?? 0);
-    latency.setAttribute('aria-label', 'Latency in milliseconds');
+    latency.setAttribute('aria-label', 'Propagation delay in milliseconds');
     latency.addEventListener('change', () => {
       const value = Math.max(0, Math.min(999999, Number(latency.value) || 0));
-      commitFieldChange(item, 'latency', value, latency);
+      commitFieldChange(item, 'latency', value);
     });
-    elements.inspector.appendChild(makeField('Latency (ms)', latency));
+    elements.inspector.appendChild(makeField('Delay (ms)', latency, 'Propagation delay used by the cascade.'));
+    const probability = document.createElement('input');
+    probability.type = 'number'; probability.min = '0'; probability.max = '100'; probability.step = '1'; probability.value = String(item.probability ?? 100);
+    probability.setAttribute('aria-label', 'Cascade probability percentage');
+    probability.addEventListener('change', () => {
+      const value = Math.max(0, Math.min(100, Number(probability.value) || 0));
+      commitFieldChange(item, 'probability', value);
+    });
+    elements.inspector.appendChild(makeField('Failure probability (%)', probability, 'Chance that failure propagates across this link.'));
     const traffic = selectControl([['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], item.traffic || 'medium');
     traffic.setAttribute('aria-label', 'Traffic level');
-    traffic.addEventListener('change', () => commitFieldChange(item, 'traffic', traffic.value, traffic));
+    traffic.addEventListener('change', () => commitFieldChange(item, 'traffic', traffic.value));
     elements.inspector.appendChild(makeField('Traffic level', traffic));
   }
   function hasConflictingLink(candidate, direction = candidate.direction) {
@@ -303,7 +331,7 @@
   }
   function addConnection(sourceId, targetId) {
     if (sourceId === targetId) { announce('A system cannot link to itself. Choose a different target.', 'error'); return; }
-    const candidate = { id: `link-${Date.now()}-${state.links.length}`, source: sourceId, target: targetId, direction: 'directed', type: 'dependency', latency: 0, traffic: 'medium' };
+    const candidate = { id: `link-${Date.now()}-${state.links.length}`, source: sourceId, target: targetId, direction: 'directed', type: 'dependency', latency: 0, probability: 100, traffic: 'medium' };
     if (hasConflictingLink(candidate)) { announce('That dependency already exists. Choose a different target.', 'error'); return; }
     const before = snapshot();
     state.links.push(candidate);
@@ -342,6 +370,191 @@
   }
   function nodeTarget(target) { return closestDataTarget(target, '[data-node-id]'); }
   function linkTarget(target) { return closestDataTarget(target, '[data-link-id]'); }
+
+  // Simulation is intentionally separate from topology history and does not alter link settings.
+  function outgoingLinks(nodeId) {
+    return state.links.filter(link => link.source === nodeId || (link.direction === 'bidirectional' && link.target === nodeId));
+  }
+  function targetFor(link, sourceId) {
+    return link.source === sourceId ? link.target : link.source;
+  }
+  function addTrace(message, kind = '') {
+    state.simulation.trace.push({ message, kind });
+    if (state.simulation.trace.length > 200) state.simulation.trace.shift();
+  }
+  function scheduleFrom(node) {
+    for (const link of outgoingLinks(node.id)) {
+      const targetId = targetFor(link, node.id);
+      if (!targetId || state.simulation.discovered.has(targetId)) continue;
+      state.simulation.discovered.add(targetId);
+      const target = nodeById(targetId);
+      if (target) target.status = 'degraded';
+      state.simulation.queue.push({
+        type: 'propagate', linkId: link.id, sourceId: node.id, targetId,
+        dueAt: state.simulation.clock + Math.max(0, Number(link.latency) || 0),
+        sequence: state.simulation.sequence++
+      });
+    }
+    sortSimulationQueue();
+  }
+  function sortSimulationQueue() {
+    state.simulation.queue.sort((a, b) => a.dueAt - b.dueAt || a.sequence - b.sequence);
+  }
+  function clearSimulationTimer() {
+    if (state.simulation.timer !== null) window.clearTimeout(state.simulation.timer);
+    state.simulation.timer = null;
+  }
+  function startSimulation() {
+    const selected = state.selected?.kind === 'node' ? nodeById(state.selected.id) : null;
+    if (!selected) { announce('Select a system node first, then choose Start cascade.', 'error'); return; }
+    clearSimulationTimer();
+    state.simulation.running = false;
+    state.simulation.started = true;
+    state.simulation.queue = [];
+    state.simulation.discovered = new Set([selected.id]);
+    state.simulation.trace = [];
+    state.simulation.clock = 0;
+    state.simulation.sequence = 0;
+    for (const node of state.nodes) node.status = 'healthy';
+    selected.status = 'failed';
+    addTrace(`${selected.name} — initial failure`, 'failed');
+    scheduleFrom(selected);
+    render();
+    announce(`Cascade started at ${selected.name}. Run automatically or step through each event.`, 'success');
+  }
+  function processNextEvent() {
+    const sim = state.simulation;
+    if (!sim.queue.length) {
+      sim.running = false;
+      clearSimulationTimer();
+      renderSimulation();
+      return false;
+    }
+    const event = sim.queue.shift();
+    sim.clock = event.dueAt;
+    const target = nodeById(event.targetId);
+    if (event.type === 'recover') {
+      if (target && target.status === 'recovering') {
+        target.status = 'healthy';
+        addTrace(`${target.name} recovered; failure did not propagate`, 'healthy');
+      }
+      render();
+      return true;
+    }
+    const link = linkById(event.linkId);
+    if (!target || !link) { render(); return true; }
+    const probability = Math.max(0, Math.min(100, Number(link.probability ?? 100)));
+    const propagated = Math.random() * 100 < probability;
+    const source = nodeById(event.sourceId);
+    if (propagated) {
+      target.status = 'failed';
+      addTrace(`${target.name} failed from ${source?.name ?? 'upstream system'} (${probability}% link probability)`, 'failed');
+      scheduleFrom(target);
+    } else {
+      target.status = 'recovering';
+      addTrace(`${target.name} resisted propagation (${probability}% link probability); recovering`, 'recovering');
+      sim.queue.push({ type: 'recover', targetId: target.id, dueAt: sim.clock + 500, sequence: sim.sequence++ });
+      sortSimulationQueue();
+    }
+    render();
+    return true;
+  }
+  function finishIfIdle() {
+    const sim = state.simulation;
+    if (!sim.queue.length && !sim.running) {
+      elements.simulationState.textContent = sim.started ? 'Complete' : 'Idle';
+      elements.simulationState.dataset.state = sim.started ? 'complete' : 'idle';
+      elements.runPause.textContent = 'Run';
+      elements.runPause.disabled = !sim.started;
+      elements.stepSimulation.disabled = !sim.started;
+      elements.resetSimulation.disabled = !sim.started;
+    }
+  }
+  function runSimulation() {
+    const sim = state.simulation;
+    if (!sim.started) { announce('Choose a node and start the cascade first.', 'error'); return; }
+    if (sim.running) {
+      sim.running = false;
+      clearSimulationTimer();
+      renderSimulation();
+      announce('Cascade paused. Use Step or Run to continue.');
+      return;
+    }
+    if (!sim.queue.length) { finishIfIdle(); announce('Cascade is complete. Reset simulation to run it again.', 'success'); return; }
+    sim.running = true;
+    renderSimulation();
+    announce('Cascade is running.', 'success');
+    scheduleSimulationTick();
+  }
+  function scheduleSimulationTick() {
+    const sim = state.simulation;
+    if (!sim.running || !sim.queue.length) {
+      sim.running = false;
+      finishIfIdle();
+      return;
+    }
+    sortSimulationQueue();
+    const wait = Math.max(0, sim.queue[0].dueAt - sim.clock) / sim.speed;
+    sim.timer = window.setTimeout(() => {
+      sim.timer = null;
+      if (!sim.running) return;
+      processNextEvent();
+      if (sim.running && sim.queue.length) scheduleSimulationTick();
+      else {
+        sim.running = false;
+        renderSimulation();
+        if (!sim.queue.length) announce('Cascade complete. Review the trace or reset the simulation.', 'success');
+      }
+    }, wait);
+  }
+  function stepSimulation() {
+    const sim = state.simulation;
+    if (!sim.started) { announce('Choose a node and start the cascade first.', 'error'); return; }
+    if (sim.running) { announce('Pause the running cascade before stepping.', 'error'); return; }
+    if (!sim.queue.length) { finishIfIdle(); announce('Cascade is complete.', 'success'); return; }
+    processNextEvent();
+    finishIfIdle();
+    announce(sim.queue.length ? 'Processed one cascade event. Step again or press Run.' : 'Cascade complete. Review the trace or reset the simulation.', sim.queue.length ? 'success' : 'success');
+  }
+  function resetSimulation() {
+    const sim = state.simulation;
+    clearSimulationTimer();
+    sim.running = false;
+    sim.started = false;
+    sim.queue = [];
+    sim.discovered.clear();
+    sim.trace = [];
+    sim.clock = 0;
+    sim.sequence = 0;
+    for (const node of state.nodes) node.status = 'healthy';
+    render();
+    announce('Simulation reset. Topology edits and link settings were preserved.', 'success');
+  }
+  function renderSimulation() {
+    const sim = state.simulation;
+    elements.simulationState.textContent = sim.running ? 'Running' : sim.started ? (sim.queue.length ? 'Paused' : 'Complete') : 'Idle';
+    elements.simulationState.dataset.state = sim.running ? 'running' : sim.started ? (sim.queue.length ? 'paused' : 'complete') : 'idle';
+    elements.runPause.textContent = sim.running ? 'Pause' : 'Run';
+    elements.runPause.disabled = !sim.started || (!sim.queue.length && !sim.running);
+    elements.stepSimulation.disabled = !sim.started || sim.running || !sim.queue.length;
+    elements.resetSimulation.disabled = !sim.started;
+    elements.speed.value = String(sim.speed);
+    elements.trace.replaceChildren();
+    if (!sim.trace.length) {
+      const empty = document.createElement('li');
+      empty.className = 'trace-empty';
+      empty.textContent = 'Start a cascade to see propagation order.';
+      elements.trace.appendChild(empty);
+    } else {
+      for (const entry of sim.trace) {
+        const row = document.createElement('li');
+        row.className = `trace-entry trace-${entry.kind}`;
+        row.textContent = entry.message;
+        elements.trace.appendChild(row);
+      }
+      elements.trace.scrollTop = elements.trace.scrollHeight;
+    }
+  }
 
   elements.svg.addEventListener('pointerdown', event => {
     if (event.button !== 0 && event.button !== 1) return;
@@ -484,22 +697,18 @@
       event.preventDefault(); redo();
     }
   });
-  elements.failButton.addEventListener('click', () => {
-    const selected = state.selected?.kind === 'node' ? nodeById(state.selected.id) : null;
-    if (!selected) { announce('Select a system node first, then choose Fail selected.', 'error'); return; }
-    for (const node of state.nodes) node.status = 'healthy';
-    const affected = new Set([selected.id]);
-    const pending = [selected.id];
-    while (pending.length) {
-      const sourceId = pending.shift();
-      for (const link of state.links) {
-        if (link.source === sourceId && !affected.has(link.target)) { affected.add(link.target); pending.push(link.target); }
-      }
+  elements.speed.addEventListener('change', () => {
+    state.simulation.speed = Math.max(0.25, Number(elements.speed.value) || 1);
+    if (state.simulation.running) {
+      clearSimulationTimer();
+      scheduleSimulationTick();
     }
-    for (const node of state.nodes) if (affected.has(node.id)) node.status = 'failed';
-    render();
-    announce(`${affected.size} system${affected.size === 1 ? '' : 's'} failed, following outgoing dependencies from ${selected.name}.`, 'error');
+    announce(`Simulation speed set to ${state.simulation.speed}×.`);
   });
+  elements.failButton.addEventListener('click', startSimulation);
+  elements.runPause.addEventListener('click', runSimulation);
+  elements.stepSimulation.addEventListener('click', stepSimulation);
+  elements.resetSimulation.addEventListener('click', resetSimulation);
   elements.deleteButton.addEventListener('click', () => {
     const item = selectedItem();
     if (!item) return;
@@ -508,9 +717,11 @@
     if (selection.kind === 'node') {
       state.nodes = state.nodes.filter(node => node.id !== item.id);
       state.links = state.links.filter(link => link.source !== item.id && link.target !== item.id);
+      if (state.simulation.started) resetSimulation();
       announce(`${item.name} and its connected links were deleted.`, 'success');
     } else {
       state.links = state.links.filter(link => link.id !== item.id);
+      if (state.simulation.started) resetSimulation();
       announce('Dependency deleted.', 'success');
     }
     state.selected = null;
@@ -519,6 +730,7 @@
   });
   elements.resetButton.addEventListener('click', () => {
     const before = snapshot();
+    if (state.simulation.started) resetSimulation();
     state.nodes = clone(defaultNodes);
     state.links = clone(defaultLinks);
     state.selected = null; state.drag = null; state.pan = null;

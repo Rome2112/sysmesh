@@ -15,17 +15,28 @@
         <p class="eyebrow">SYSTEM DIAGNOSTICS</p>
         <h1>SysMesh</h1>
       </div>
-      <div class="toolbar" aria-label="Topology controls">
+      <div class="toolbar" aria-label="Topology and simulation controls">
         <button id="add-link" class="button" type="button" aria-pressed="false">Create link</button>
         <button id="undo" class="button" type="button" disabled aria-label="Undo topology edit">Undo</button>
         <button id="redo" class="button" type="button" disabled aria-label="Redo topology edit">Redo</button>
-        <button id="fail-selected" class="button danger" type="button">Fail selected</button>
+        <button id="fail-selected" class="button danger" type="button">Start cascade</button>
+        <button id="run-pause" class="button" type="button" disabled>Run</button>
+        <button id="step-simulation" class="button" type="button" disabled>Step</button>
+        <button id="reset-simulation" class="button" type="button" disabled>Reset simulation</button>
+        <label class="speed-control" for="simulation-speed">Speed
+          <select id="simulation-speed" aria-label="Simulation speed">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+          </select>
+        </label>
         <button id="delete-selected" class="button" type="button" disabled>Delete selected</button>
-        <button id="reset" class="button" type="button">Reset</button>
+        <button id="reset" class="button" type="button">Reset topology</button>
       </div>
     </header>
 
-    <p id="status-message" class="status-message" role="status" aria-live="polite">Select a node to inspect it. Drag nodes to move them.</p>
+    <p id="status-message" class="status-message" role="status" aria-live="polite">Select a node or dependency to inspect and edit it.</p>
 
     <section class="workspace" aria-label="System topology workspace">
       <div class="canvas-panel">
@@ -43,6 +54,18 @@
         <div id="inspector-fields" class="inspector-fields">
           <p class="empty-inspector">Select a node or dependency to view and edit its details.</p>
         </div>
+        <section class="trace-panel" aria-labelledby="trace-title">
+          <div class="trace-heading">
+            <div>
+              <p class="eyebrow">SIMULATION</p>
+              <h3 id="trace-title">Cascade trace</h3>
+            </div>
+            <span id="simulation-state" class="simulation-state">Idle</span>
+          </div>
+          <ol id="cascade-trace" class="cascade-trace" aria-live="polite">
+            <li class="trace-empty">Start a cascade to see propagation order.</li>
+          </ol>
+        </section>
       </aside>
     </section>
   </main>
